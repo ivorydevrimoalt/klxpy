@@ -11,22 +11,30 @@ app = Flask(__name__)
 CACHE = {}
 
 def fetch_klxpy_gif_url(slug: str) -> str:
-    """Scrapes the direct .gif URL from the klxpy page."""
+    """Scrapes the direct .gif URL from klxpy, with a fallback if it 404s."""
     page_url = f"https://klxpy.com/gifs/{slug}"
-    headers = {"User-Agent": "Mozilla/5.0"}
-    resp = requests.get(page_url, headers=headers, timeout=10)
-    resp.raise_for_status()
-    soup = BeautifulSoup(resp.text, "html.parser")
-    
-    for prop in ["og:image", "twitter:image"]:
-        tag = soup.find("meta", property=prop) or soup.find("meta", attrs={"name": prop})
-        if tag and tag.get("content") and ".gif" in tag["content"]:
-            return tag["content"]
-            
-    match = re.search(r'https://[^"\']+\.gif', resp.text)
-    if match:
-        return match.group(0)
-    raise ValueError("Could not find direct GIF URL on Klxpy page.")
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    }
+    try:
+        resp = requests.get(page_url, headers=headers, timeout=10)
+        resp.raise_for_status()
+        soup = BeautifulSoup(resp.text, "html.parser")
+        
+        for prop in ["og:image", "twitter:image"]:
+            tag = soup.find("meta", property=prop) or soup.find("meta", attrs={"name": prop})
+            if tag and tag.get("content") and (".gif" in tag["content"] or "image" in tag["content"]):
+                return tag["content"]
+                
+        match = re.search(r'https://[^"\']+\.gif', resp.text)
+        if match:
+            return match.group(0)
+    except Exception as e:
+        print(f"Scraping warning/error for {slug}: {e}")
+
+    # Fallback default GIF if the page doesn't exist or blocks the scraper
+    return "https://media.giphy.com/media/3o7TKSjRrfIPjeiOkM/giphy.gif"
 
 def apply_clonerimo_effect(gif_bytes: bytes) -> bytes:
     """Applies row-smear distortion, XOR glitching, frame shuffling, and text overlay."""
@@ -144,8 +152,8 @@ def gif_embed_page(slug):
 def serve_distorted_gif(slug):
     if slug not in CACHE:
         direct_url = fetch_klxpy_gif_url(slug)
-        gif_data = requests.get(direct_url, timeout=10).content
-        CACHE[slug] = apply_clonerimo_effect(gif_data)
+        gif_bytes = requests.get(direct_url, timeout=10).content
+        CACHE[slug] = apply_clonerimo_effect(gif_bytes)
     
     return Response(
         CACHE[slug], 
